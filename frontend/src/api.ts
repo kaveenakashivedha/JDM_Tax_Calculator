@@ -3,6 +3,7 @@ export type FuelType = 'petrol' | 'hybrid'
 export interface TaxRequest {
   unit_price: number
   inspection: number
+  insurance_jpy: number
   vehicle_m3: number
   auction_fee: number
   fuel_type: FuelType

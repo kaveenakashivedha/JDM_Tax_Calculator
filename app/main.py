@@ -31,6 +31,9 @@ app.add_middleware(
 class TaxRequest(BaseModel):
     unit_price: float = Field(gt=0, description="Auction purchase price (JPY)")
     inspection: float = Field(ge=0, description="JPY")
+    insurance_jpy: float = Field(
+        default=0, ge=0, description="JPY; 0 = calculate from FOB and M3, above 0 = use this amount"
+    )
     vehicle_m3: float = Field(gt=0, description="Length x width x height in metres")
     auction_fee: float = Field(default=0, ge=0, description="JPY")
     fuel_type: FuelType

@@ -8,6 +8,7 @@ class FuelType(str, Enum):
 
 
 # Insurance = FOB × (M3 × 0.001 × 1.05), e.g. 8.22 M3 → 0.8631% of FOB
+# FOB = unit price + agent fee + inspection + auction fee
 INSURANCE_RATE_PER_M3 = 0.001
 INSURANCE_LOADING = 1.05
 CID_RATE = 0.45  # includes the extra 15% from 16/5/2026
@@ -16,7 +17,7 @@ SSCL_RATE = 0.025
 VAT_RATE = 0.18
 VEL = 15_000
 XID_MINIMUM = 1_992_000
-LUXURY_TAX_RATE = 1.0
+LUXURY_TAX_RATE = 0.8  # applied to (buy price in LKR - threshold)
 
 # (max cc inclusive, tax per cc)
 XID_BANDS = {
@@ -50,8 +51,9 @@ LUXURY_THRESHOLDS = {
     FuelType.hybrid: 5_500_000,
 }
 
-# Banking (LC) charge: unit price × LKR/JPY rate × 1.5%, at least Rs 55,000
+# Banking (LC) charge: proforma CIF (LKR) × 1.5% × 110%, at least Rs 55,000
 BANKING_FEE_RATE = 0.015
+BANKING_FEE_LOADING = 1.10
 BANKING_FEE_MINIMUM = 55_000
 
 FEES = {
@@ -113,8 +115,9 @@ def excise_duty(fuel_type: FuelType, engine_cc: int) -> float:
     )
 
 
-def luxury_tax(fuel_type: FuelType, cif_lkr: float) -> float:
-    return max(0.0, cif_lkr - LUXURY_THRESHOLDS[fuel_type]) * LUXURY_TAX_RATE
+def luxury_tax(fuel_type: FuelType, buy_price_lkr: float) -> float:
+    # Based on the buy price (unit price × JPY rate), not the tax base
+    return max(0.0, buy_price_lkr - LUXURY_THRESHOLDS[fuel_type]) * LUXURY_TAX_RATE
 
 
 def agent_fee_for(unit_price: float) -> float:
@@ -149,24 +152,30 @@ def calculate_tax(
     jdm_fee: float = DEFAULT_JDM_FEE,
     web_value_jpy: float | None = None,
     warranty_handling_pct: float = DEFAULT_WARRANTY_HANDLING_PCT,
+    insurance_jpy: float = 0.0,
 ) -> TaxBreakdown:
     agent_fee = agent_fee_for(unit_price)
     freight = roro_freight(vehicle_m3, usd_jpy_rate)
-    fob = unit_price + agent_fee + inspection
-    insurance = fob * vehicle_m3 * INSURANCE_RATE_PER_M3 * INSURANCE_LOADING
-    gross_cif = fob + auction_fee + insurance + freight
+    # FOB includes the auction house fee; insurance is charged on this FOB
+    fob = unit_price + agent_fee + inspection + auction_fee
+    # A positive insurance_jpy is used as-is; 0 means calculate it from FOB and M3
+    if insurance_jpy > 0:
+        insurance = insurance_jpy
+    else:
+        insurance = fob * vehicle_m3 * INSURANCE_RATE_PER_M3 * INSURANCE_LOADING
+    gross_cif = fob + insurance + freight  # Full LC CIF
 
     if premium_warranty_jpy >= gross_cif:
         raise UnsupportedVehicleError(
             f"Premium warranty must be less than the CIF (¥{gross_cif:,.0f})"
         )
 
-    # The warranty is carved out of the CIF (after insurance), so only the rest is taxed
+    # Proforma invoice CIF: the warranty is carved out, so only the rest is taxed
     cif_jpy = gross_cif - premium_warranty_jpy
     cif_lkr = cif_jpy * jpy_rate
 
-    # Taxes are charged on at least the web value after deduction: when FOB is
-    # below it, the shortfall is added to the CIF to give the tax base
+    # Tax base = max(adjusted web value, FOB) + insurance + freight (- warranty).
+    # When FOB is below the adjusted web value, the shortfall is added to the CIF.
     web_value_adjustment = (
         max(0.0, web_value_after_deduction(web_value_jpy) - fob)
         if web_value_jpy is not None
@@ -180,9 +189,13 @@ def calculate_tax(
     vat_base = tax_base_lkr * CIF_UPLIFT + cid + xid
     sscl = vat_base * SSCL_RATE
     vat = vat_base * VAT_RATE
-    lxt = luxury_tax(fuel_type, tax_base_lkr)
+    lxt = luxury_tax(fuel_type, unit_price * jpy_rate)
     total_tax = cid + xid + sscl + vat + VEL + lxt
-    banking_fee = max(unit_price * jpy_rate * BANKING_FEE_RATE, BANKING_FEE_MINIMUM)
+
+    # Banking charge on the proforma CIF (not the tax base)
+    banking_fee = max(
+        cif_lkr * BANKING_FEE_RATE * BANKING_FEE_LOADING, BANKING_FEE_MINIMUM
+    )
     fees = {"banking": round(banking_fee, 2), **FEES, "jdm": jdm_fee}
     total_fees = sum(fees.values())
 
