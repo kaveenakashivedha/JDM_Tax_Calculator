@@ -15,7 +15,7 @@ const FEE_LABELS: Record<string, string> = {
   clearing: 'Clearing charges',
   port: 'Port charges',
   stamp: 'Stamp fee',
-  jdm: 'JDM fee',
+  jdm: 'Service Charges',
 }
 
 export interface EstimateDetails {
@@ -44,13 +44,16 @@ type Row = { label: string; value: string; strong?: boolean }
 export default function Estimate({ r, jpyRate, d }: { r: TaxResponse; jpyRate: string; d: EstimateDetails }) {
   const fees = Object.entries(r.fees)
   const hasWarranty = r.premium_warranty_jpy > 0
+  const hasHandling = r.warranty_handling_fee > 0
+  // Warranty and its handling fee (when there is one) are printed as a single line
+  const warrantyLkr = r.premium_warranty_lkr + (hasHandling ? r.warranty_handling_fee : 0)
 
   // Total from the rounded lines so the printed figures always add up
   const lines = [
     r.cif_lkr,
     r.total_tax,
     ...fees.map(([, v]) => v),
-    ...(hasWarranty ? [r.premium_warranty_lkr, r.warranty_handling_fee] : []),
+    ...(hasWarranty ? [warrantyLkr] : []),
   ]
   const total = lines.reduce((sum, n) => sum + Math.round(n), 0)
 
@@ -69,19 +72,21 @@ export default function Estimate({ r, jpyRate, d }: { r: TaxResponse; jpyRate: s
       title: 'Government duty & taxes',
       rows: [{ label: 'Customs duty & government taxes', value: lkr(r.total_tax), strong: true }],
     },
+    ...(hasWarranty
+      ? [{
+          title: 'Premium warranty',
+          rows: [{
+            label: hasHandling
+              ? `Premium warranty (${jpy(r.premium_warranty_jpy)} + ${r.warranty_handling_pct}%)`
+              : `Premium warranty (${jpy(r.premium_warranty_jpy)})`,
+            value: lkr(warrantyLkr),
+          }],
+        }]
+      : []),
     {
       title: 'Clearing & other charges',
       rows: fees.map(([k, v]) => ({ label: FEE_LABELS[k] ?? k, value: lkr(v) })),
     },
-    ...(hasWarranty
-      ? [{
-          title: 'Premium warranty',
-          rows: [
-            { label: `Premium warranty (${jpy(r.premium_warranty_jpy)})`, value: lkr(r.premium_warranty_lkr) },
-            { label: `Handling fee (${r.warranty_handling_pct}%)`, value: lkr(r.warranty_handling_fee) },
-          ],
-        }]
-      : []),
   ]
 
   return (
@@ -142,7 +147,6 @@ export default function Estimate({ r, jpyRate, d }: { r: TaxResponse; jpyRate: s
         <strong>{lkr(total)}</strong>
       </div>
 
-      {/* Notes and footer sit at the bottom of the printed page, whatever the paper size */}
       <div className="est-bottom">
       <section className="est-notes">
         <span className="est-label">Notes</span>

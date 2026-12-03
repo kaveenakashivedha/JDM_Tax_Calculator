@@ -38,7 +38,7 @@ const FEE_LABELS: Record<string, string> = {
   clearing: 'Clearing fees',
   port: 'Port fees',
   stamp: 'Stamp fee',
-  jdm: 'JDM fee',
+  jdm: 'Service Charges',
 }
 
 const lkr = (n: number) =>
@@ -300,7 +300,7 @@ export default function App() {
 
             <fieldset>
               <legend>Fees</legend>
-              <Field label="JDM fee (LKR)" hint="Default Rs 200,000">
+              <Field label="Service Charges (LKR)" hint="Default Rs 200,000">
                 <NumberInput required value={form.jdm_fee}
                   onChange={set('jdm_fee')} placeholder="200,000" />
               </Field>
@@ -433,7 +433,7 @@ function Results({
     { label: 'Vehicle (CIF)', value: r.cif_lkr, tone: 'vehicle' },
     { label: 'Government tax', value: r.total_tax, tone: 'tax' },
     { label: 'Bank, port & clearing', value: otherFees, tone: 'fees' },
-    { label: 'JDM fee', value: r.fees.jdm ?? 0, tone: 'jdm' },
+    { label: 'Service Charges', value: r.fees.jdm ?? 0, tone: 'jdm' },
     ...(r.premium_warranty_jpy > 0
       ? [{ label: 'Premium warranty', value: r.premium_warranty_lkr + r.warranty_handling_fee, tone: 'warranty' }]
       : []),
@@ -536,7 +536,9 @@ function Results({
             <Table title="Premium warranty · deducted from CIF, not taxed" rows={[
               ['Warranty', jpy(r.premium_warranty_jpy)],
               [`Converted at ${f.jpy_rate} LKR/JPY`, lkr(r.premium_warranty_lkr)],
-              [`Handling fee · ${r.warranty_handling_pct}%`, lkr(r.warranty_handling_fee)],
+              ...(r.warranty_handling_fee > 0
+                ? [[`Handling fee · ${r.warranty_handling_pct}%`, lkr(r.warranty_handling_fee)] as [string, string]]
+                : []),
             ]} total={['Total warranty', lkr(r.premium_warranty_lkr + r.warranty_handling_fee)]} />
           )}
         </div>
