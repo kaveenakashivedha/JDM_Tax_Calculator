@@ -1,17 +1,17 @@
 import { useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import { flushSync } from 'react-dom'
-import { calculateTax, estimateFob, estimateFreight, webValueAfterDeduction, type FuelType, type TaxResponse } from './api'
+import { calculateTax, estimateFob, webValueAfterDeduction, type FuelType, type TaxResponse } from './api'
 import { VEHICLES, VEHICLE_GROUPS, vehicleM3, type VehiclePreset } from './vehicles'
 import logo from './assets/jdm-logo.jpg'
 import Estimate, { newEstimateNumber, type EstimateDetails } from './Estimate'
 
 const RORO_FLAT_RATE_MAX_M3 = 16
-const WARRANTY_FREIGHT_OFFSET = 70_000
 
 interface FormState {
   unit_price: string
   auction_fee: string
   inspection: string
+  insurance: string
   vehicle_m3: string
   fuel_type: FuelType
   engine_cc: string
@@ -24,6 +24,7 @@ const EMPTY: FormState = {
   unit_price: '',
   auction_fee: '',
   inspection: '30000',
+  insurance: '0',
   vehicle_m3: '',
   fuel_type: 'petrol',
   engine_cc: '',
@@ -33,11 +34,11 @@ const EMPTY: FormState = {
 }
 
 const FEE_LABELS: Record<string, string> = {
-  banking: 'Banking fees · 1.5% of unit price (min Rs 55,000)',
+  banking: 'Banking fees · 1.65% of proforma CIF (min Rs 55,000)',
   clearing: 'Clearing fees',
   port: 'Port fees',
   stamp: 'Stamp fee',
-  jdm: 'JDM fee',
+  jdm: 'Service Charges',
 }
 
 const lkr = (n: number) =>
@@ -65,18 +66,15 @@ export default function App() {
   const needsUsdRate = Number(form.vehicle_m3) > RORO_FLAT_RATE_MAX_M3
   const vehicle = VEHICLES.find((v) => v.id === vehicleId)
 
-  // Suggested warranty: max(0, FOB − web value × 100/110 × 85/100) + (freight − 70,000)
-  const freight = form.vehicle_m3
-    ? estimateFreight(Number(form.vehicle_m3), Number(form.usd_jpy_rate) || undefined)
-    : null
+  // Suggested warranty: max(0, FOB − web value × 100/110 × 85/100)
   const warrantyCalc =
-    vehicle?.web_value_jpy !== undefined && form.unit_price && freight !== null
+    vehicle?.web_value_jpy !== undefined && form.unit_price
       ? (() => {
-          const fob = estimateFob(Number(form.unit_price), Number(form.inspection || 0))
+          const fob = estimateFob(Number(form.unit_price), Number(form.inspection || 0)) + Number(form.auction_fee || 0)
           const webAfter = webValueAfterDeduction(vehicle.web_value_jpy)
           const fobLessWeb = Math.max(0, fob - webAfter)
-          const total = Math.max(0, Math.round(fobLessWeb + freight - WARRANTY_FREIGHT_OFFSET))
-          return { fob, webAfter, fobLessWeb, freight, total }
+          const total = Math.round(fobLessWeb)
+          return { fob, webAfter, fobLessWeb, total }
         })()
       : null
   const suggestedWarranty = warrantyCalc?.total ?? null
@@ -143,6 +141,7 @@ export default function App() {
         unit_price: Number(form.unit_price),
         auction_fee: Number(form.auction_fee || 0),
         inspection: Number(form.inspection || 0),
+        insurance_jpy: Number(form.insurance || 0),
         vehicle_m3: Number(form.vehicle_m3),
         fuel_type: form.fuel_type,
         engine_cc: Number(form.engine_cc),
@@ -212,6 +211,10 @@ export default function App() {
               <NumberInput required value={form.inspection}
                 onChange={set('inspection')} placeholder="30,000" />
             </Field>
+            <Field label="Insurance" hint="0 = calculated automatically">
+              <NumberInput value={form.insurance}
+                onChange={set('insurance')} placeholder="0" />
+            </Field>
             <Field label="LKR per 1 JPY">
               <NumberInput required value={form.jpy_rate}
                 onChange={set('jpy_rate')} placeholder="2.1014" />
@@ -237,7 +240,7 @@ export default function App() {
                   ? undefined
                   : vehicle?.web_value_jpy === undefined
                     ? vehicle ? 'No web value for this model' : 'Select a model to prefill'
-                    : 'Enter unit price and size to prefill'}>
+                    : 'Enter unit price to prefill'}>
                 <NumberInput required value={warrantyValue}
                   onChange={(e) => { setWarranty(e.target.value); setWarrantyEdited(true) }}
                   placeholder="130,000" />
@@ -262,12 +265,6 @@ export default function App() {
                       {warrantyCalc.fob < warrantyCalc.webAfter && <span className="calc-tag">Negative · counted as 0</span>}
                     </dt>
                     <dd>{jpy(warrantyCalc.fobLessWeb)}</dd>
-                  </div>
-                  <div><dt>Freight</dt><dd>{jpy(warrantyCalc.freight)}</dd></div>
-                  <div><dt>Less freight allowance</dt><dd>−{jpy(WARRANTY_FREIGHT_OFFSET)}</dd></div>
-                  <div className="calc-sub">
-                    <dt>Freight difference</dt>
-                    <dd>{jpy(warrantyCalc.freight - WARRANTY_FREIGHT_OFFSET)}</dd>
                   </div>
                   <div className="calc-total"><dt>Suggested warranty</dt><dd>{jpy(warrantyCalc.total)}</dd></div>
                 </dl>
@@ -303,7 +300,7 @@ export default function App() {
 
             <fieldset>
               <legend>Fees</legend>
-              <Field label="JDM fee (LKR)" hint="Default Rs 200,000">
+              <Field label="Service Charges (LKR)" hint="Default Rs 200,000">
                 <NumberInput required value={form.jdm_fee}
                   onChange={set('jdm_fee')} placeholder="200,000" />
               </Field>
@@ -393,7 +390,9 @@ function NumberInput({
 function cleanNumber(raw: string, integer: boolean): string {
   const digits = raw.replace(integer ? /[^\d]/g : /[^\d.]/g, '')
   const dot = digits.indexOf('.')
-  return dot === -1 ? digits : digits.slice(0, dot + 1) + digits.slice(dot + 1).replace(/\./g, '')
+  const cleaned = dot === -1 ? digits : digits.slice(0, dot + 1) + digits.slice(dot + 1).replace(/\./g, '')
+  // Drop leading zeros so typing over the default 0 gives 5, not 05
+  return cleaned.replace(/^0+(?=\d)/, '')
 }
 
 function groupDigits(value: string): string {
@@ -434,7 +433,7 @@ function Results({
     { label: 'Vehicle (CIF)', value: r.cif_lkr, tone: 'vehicle' },
     { label: 'Government tax', value: r.total_tax, tone: 'tax' },
     { label: 'Bank, port & clearing', value: otherFees, tone: 'fees' },
-    { label: 'JDM fee', value: r.fees.jdm ?? 0, tone: 'jdm' },
+    { label: 'Service Charges', value: r.fees.jdm ?? 0, tone: 'jdm' },
     ...(r.premium_warranty_jpy > 0
       ? [{ label: 'Premium warranty', value: r.premium_warranty_lkr + r.warranty_handling_fee, tone: 'warranty' }]
       : []),
@@ -472,7 +471,7 @@ function Results({
       </ul>
 
       {r.luxury_tax > 0 && (
-        <p className="notice">Includes luxury tax of {lkr(r.luxury_tax)}: the tax base is above the {f.fuel_type} threshold.</p>
+        <p className="notice">Includes luxury tax of {lkr(r.luxury_tax)}: the buy price is above the {f.fuel_type} threshold.</p>
       )}
 
       <div className="result-actions">
@@ -495,12 +494,14 @@ function Results({
             ['Unit price', jpy(Number(f.unit_price))],
             ['Agent fee', jpy(r.agent_fee_jpy)],
             ['Inspection', jpy(Number(f.inspection || 0))],
+            ['Auction fee', jpy(Number(f.auction_fee || 0))],
           ]} total={['FOB', jpy(r.fob_jpy)]} />
 
           <Table title="Shipping" rows={[
             ['FOB', jpy(r.fob_jpy)],
-            ['Auction fee', jpy(Number(f.auction_fee || 0))],
-            [`Insurance · FOB × ${f.vehicle_m3} M3 × 0.001 × 1.05`, jpy(r.insurance_jpy)],
+            [Number(f.insurance || 0) > 0
+              ? 'Insurance · entered manually'
+              : `Insurance · FOB × ${f.vehicle_m3} M3 × 0.001 × 1.05`, jpy(r.insurance_jpy)],
             [`RoRo freight (${f.vehicle_m3} M3)`, jpy(r.freight_jpy)],
             ...(r.premium_warranty_jpy > 0
               ? [['Less premium warranty', '−' + jpy(r.premium_warranty_jpy)] as [string, string]]
@@ -535,7 +536,9 @@ function Results({
             <Table title="Premium warranty · deducted from CIF, not taxed" rows={[
               ['Warranty', jpy(r.premium_warranty_jpy)],
               [`Converted at ${f.jpy_rate} LKR/JPY`, lkr(r.premium_warranty_lkr)],
-              [`Handling fee · ${r.warranty_handling_pct}%`, lkr(r.warranty_handling_fee)],
+              ...(r.warranty_handling_fee > 0
+                ? [[`Handling fee · ${r.warranty_handling_pct}%`, lkr(r.warranty_handling_fee)] as [string, string]]
+                : []),
             ]} total={['Total warranty', lkr(r.premium_warranty_lkr + r.warranty_handling_fee)]} />
           )}
         </div>
