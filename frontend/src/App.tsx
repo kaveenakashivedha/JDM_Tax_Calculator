@@ -273,7 +273,7 @@ export default function App() {
             {warrantyOn && (
               <Field label="Handling fee (%)" hint="Of the warranty amount">
                 <NumberInput required value={handlingPct}
-                  onChange={(e) => setHandlingPct(e.target.value)} placeholder="10" />
+                  onChange={(e) => setHandlingPct(e.target.value)} placeholder="0" />
               </Field>
             )}
           </fieldset>
@@ -504,16 +504,16 @@ function Results({
               : `Insurance · FOB × ${f.vehicle_m3} M3 × 0.001 × 1.05`, jpy(r.insurance_jpy)],
             [`RoRo freight (${f.vehicle_m3} M3)`, jpy(r.freight_jpy)],
             ...(r.premium_warranty_jpy > 0
-              ? [['Less premium warranty', '−' + jpy(r.premium_warranty_jpy)] as [string, string]]
+              ? [['Premium warranty', '−' + jpy(r.premium_warranty_jpy)] as [string, string]]
               : []),
-          ]} total={['CIF', jpy(r.cif_jpy)]} />
+          ]} total={['CIF (without considering web value)', jpy(r.cif_jpy)]} />
 
           <Table title="Tax base" rows={[
-            ['CIF', jpy(r.cif_jpy)],
-            ...(r.web_value_adjustment_jpy > 0
-              ? [['Add web value after deduction − FOB', '+' + jpy(r.web_value_adjustment_jpy)] as [string, string]]
-              : []),
-          ]} total={['Tax base', jpy(r.tax_base_jpy)]} />
+            ['Max (Web value, FOB)', jpy(r.fob_jpy + Math.max(0, r.web_value_adjustment_jpy))],
+            ['Insurance', jpy(r.insurance_jpy)],
+            ['Freight', jpy(r.freight_jpy)],
+            ['Premium warranty', (r.premium_warranty_jpy > 0 ? '−' : '') + jpy(r.premium_warranty_jpy)],
+          ]} total={['Proforma Invoice CIF (Tax Base)', jpy(r.tax_base_jpy)]} />
 
           <Table title={`Converted at ${f.jpy_rate} LKR/JPY`} rows={[
             ['CIF', lkr(r.cif_lkr)],

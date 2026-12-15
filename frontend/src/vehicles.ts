@@ -18,7 +18,7 @@ export interface VehiclePreset {
 // Specs are typical figures for the current model; check the exact grade before quoting.
 export const VEHICLES: VehiclePreset[] = [
   { id: 'wagon-r', name: 'Suzuki Wagon R FX Petrol', fuel_type: 'petrol', engine_cc: 658,
-    length_mm: 3395, width_mm: 1475, height_mm: 1650, web_value_jpy: 1_457_000 },
+    length_mm: 3395, width_mm: 1475, height_mm: 1650, web_value_jpy: 1_179_000 },
   // ZL (5BA-MH85S, R06D engine): spec sheet gives 3,395 × 1,475 × 1,650 mm, 0.657 L
   { id: 'wagon-r-zl', name: 'Suzuki Wagon R ZL Petrol', fuel_type: 'petrol', engine_cc: 657,
     length_mm: 3395, width_mm: 1475, height_mm: 1650, web_value_jpy: 1_430_000 },
