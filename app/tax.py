@@ -7,6 +7,11 @@ class FuelType(str, Enum):
     hybrid = "hybrid"
 
 
+class Importer(str, Enum):
+    sbt = "sbt"
+    ramadbk = "ramadbk"
+
+
 # Insurance = FOB × (M3 × 0.001 × 1.05), e.g. 8.22 M3 → 0.8631% of FOB
 # FOB = unit price + agent fee + inspection + auction fee
 INSURANCE_RATE_PER_M3 = 0.001
@@ -33,6 +38,12 @@ AGENT_FEE_BANDS = [
     (4_000_000, 280_000),
 ]
 AGENT_FEE_RATE_ABOVE = 0.10
+
+# RamaDBK: fixed price + % of buy price on top of the buy price gives the CIF,
+# inspection, freight and insurance included (see docs/importers.md)
+RAMADBK_FIXED_BANDS = [(2_000_000, 240_000)]  # (buy price below, JPY)
+RAMADBK_FIXED_ABOVE = 280_000
+RAMADBK_RATE = 0.07
 
 # RoRo freight: (max M3 inclusive, flat charge) in JPY; above 16 M3 pays USD per M3
 RORO_FREIGHT_BANDS = [
@@ -127,6 +138,14 @@ def agent_fee_for(unit_price: float) -> float:
     return unit_price * AGENT_FEE_RATE_ABOVE
 
 
+def ramadbk_agent_fee(unit_price: float) -> float:
+    fixed = next(
+        (fee for below, fee in RAMADBK_FIXED_BANDS if unit_price < below),
+        RAMADBK_FIXED_ABOVE,
+    )
+    return fixed + unit_price * RAMADBK_RATE
+
+
 def roro_freight(vehicle_m3: float, usd_jpy_rate: float | None = None) -> float:
     for max_m3, charge in RORO_FREIGHT_BANDS:
         if vehicle_m3 <= max_m3:
@@ -141,11 +160,11 @@ def roro_freight(vehicle_m3: float, usd_jpy_rate: float | None = None) -> float:
 
 def calculate_tax(
     unit_price: float,
-    inspection: float,
-    vehicle_m3: float,
     fuel_type: FuelType,
     engine_cc: int,
     jpy_rate: float,
+    inspection: float = 0.0,
+    vehicle_m3: float | None = None,
     auction_fee: float = 0.0,
     usd_jpy_rate: float | None = None,
     premium_warranty_jpy: float = 0.0,
@@ -153,17 +172,28 @@ def calculate_tax(
     web_value_jpy: float | None = None,
     warranty_handling_pct: float = DEFAULT_WARRANTY_HANDLING_PCT,
     insurance_jpy: float = 0.0,
+    importer: Importer = Importer.sbt,
 ) -> TaxBreakdown:
-    agent_fee = agent_fee_for(unit_price)
-    freight = roro_freight(vehicle_m3, usd_jpy_rate)
-    # FOB includes the auction house fee; insurance is charged on this FOB
-    fob = unit_price + agent_fee + inspection + auction_fee
-    # A positive insurance_jpy is used as-is; 0 means calculate it from FOB and M3
-    if insurance_jpy > 0:
-        insurance = insurance_jpy
+    if importer == Importer.ramadbk:
+        # One all-inclusive price, so there is no separate FOB: the CIF stands in
+        # for it, including in the web value comparison below
+        agent_fee = ramadbk_agent_fee(unit_price)
+        fob = unit_price + agent_fee
+        insurance = freight = 0.0
+        gross_cif = fob
     else:
-        insurance = fob * vehicle_m3 * INSURANCE_RATE_PER_M3 * INSURANCE_LOADING
-    gross_cif = fob + insurance + freight  # Full LC CIF
+        if vehicle_m3 is None:
+            raise UnsupportedVehicleError("vehicle_m3 is required for SBT")
+        agent_fee = agent_fee_for(unit_price)
+        freight = roro_freight(vehicle_m3, usd_jpy_rate)
+        # FOB includes the auction house fee; insurance is charged on this FOB
+        fob = unit_price + agent_fee + inspection + auction_fee
+        # A positive insurance_jpy is used as-is; 0 means calculate it from FOB and M3
+        if insurance_jpy > 0:
+            insurance = insurance_jpy
+        else:
+            insurance = fob * vehicle_m3 * INSURANCE_RATE_PER_M3 * INSURANCE_LOADING
+        gross_cif = fob + insurance + freight  # Full LC CIF
 
     if premium_warranty_jpy >= gross_cif:
         raise UnsupportedVehicleError(

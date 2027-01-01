@@ -4,8 +4,10 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.tax import (
     FuelType,
+    Importer,
     UnsupportedVehicleError,
     agent_fee_for,
+    ramadbk_agent_fee,
     roro_freight,
     calculate_tax,
     excise_duty,
@@ -201,3 +203,59 @@ def test_banking_fee_has_55000_minimum():
     # 1,450,000 x 2.1014 x 1.5% = 45,705.45, below the minimum
     assert r.fees["banking"] == 55_000
     assert r.total_fees == 55_000 + 45_000 + 35_000 + 1_750 + 200_000
+
+
+DBK = {
+    "importer": Importer.ramadbk,
+    "unit_price": 1_500_000,
+    "fuel_type": FuelType.petrol,
+    "engine_cc": 658,
+    "jpy_rate": 2.1014,
+}
+
+
+@pytest.mark.parametrize(
+    "unit_price, cif",
+    [
+        (1_500_000, 1_845_000),
+        (1_999_999, 2_379_998.93),
+        (2_000_000, 2_420_000),
+        (3_000_000, 3_490_000),
+    ],
+)
+def test_ramadbk_cif(unit_price, cif):
+    assert round(unit_price + ramadbk_agent_fee(unit_price), 2) == cif
+
+
+def test_ramadbk_ignores_shipping_inputs():
+    r = calculate_tax(**DBK, inspection=30_000, auction_fee=20_000,
+                      insurance_jpy=15_000, vehicle_m3=20)
+    assert r.cif_jpy == r.tax_base_jpy == 1_845_000
+    assert r.insurance_jpy == r.freight_jpy == 0
+    assert r.cid == round(1_845_000 * 2.1014 * 0.45, 2)
+
+
+def test_ramadbk_web_value_is_compared_with_cif():
+    # 2,600,000 -> 2,009,090.91 after deduction, above the 1,845,000 CIF
+    r = calculate_tax(**DBK, web_value_jpy=2_600_000)
+    assert r.cif_jpy == 1_845_000
+    assert r.web_value_adjustment_jpy == 164_090.91
+    assert r.tax_base_jpy == 2_009_090.91
+
+
+def test_ramadbk_premium_warranty_deducted_from_cif():
+    r = calculate_tax(**DBK, premium_warranty_jpy=200_000, web_value_jpy=1_900_000)
+    assert r.cif_jpy == r.tax_base_jpy == 1_645_000
+
+
+def test_endpoint_importer():
+    res = client.post("/tax/calculate", json={
+        "importer": "ramadbk", "unit_price": 1_500_000, "fuel_type": "petrol",
+        "engine_cc": 658, "jpy_rate": 2.1014})
+    assert res.status_code == 200
+    assert res.json()["cif_jpy"] == 1_845_000
+
+
+def test_endpoint_sbt_requires_m3():
+    body = {k: v for k, v in WAGON_R.items() if k != "vehicle_m3"}
+    assert client.post("/tax/calculate", json=body).status_code == 422

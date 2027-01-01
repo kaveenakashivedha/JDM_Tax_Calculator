@@ -30,6 +30,11 @@ uvicorn app.main:app --reload
 - Health check: http://127.0.0.1:8000/health
 - Interactive docs: http://127.0.0.1:8000/docs
 
+## Importers
+
+SBT (default) and RamaDBK price the vehicle differently; taxes are the same.
+See [docs/importers.md](docs/importers.md). The cost build-up below is SBT's.
+
 ## Tax calculation
 
 `POST /tax/calculate` — all amounts in JPY except `jpy_rate` (LKR per 1 JPY).

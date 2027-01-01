@@ -9,6 +9,7 @@ from app.tax import (
     DEFAULT_JDM_FEE,
     DEFAULT_WARRANTY_HANDLING_PCT,
     FuelType,
+    Importer,
     UnsupportedVehicleError,
     calculate_tax,
 )
@@ -29,12 +30,15 @@ app.add_middleware(
 
 
 class TaxRequest(BaseModel):
+    importer: Importer = Importer.sbt
     unit_price: float = Field(gt=0, description="Auction purchase price (JPY)")
-    inspection: float = Field(ge=0, description="JPY")
+    inspection: float = Field(default=0, ge=0, description="JPY")
     insurance_jpy: float = Field(
         default=0, ge=0, description="JPY; 0 = calculate from FOB and M3, above 0 = use this amount"
     )
-    vehicle_m3: float = Field(gt=0, description="Length x width x height in metres")
+    vehicle_m3: float | None = Field(
+        default=None, gt=0, description="Length x width x height in metres; required for SBT"
+    )
     auction_fee: float = Field(default=0, ge=0, description="JPY")
     fuel_type: FuelType
     engine_cc: int = Field(gt=0)

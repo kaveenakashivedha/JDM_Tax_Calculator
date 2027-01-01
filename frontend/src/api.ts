@@ -1,10 +1,13 @@
 export type FuelType = 'petrol' | 'hybrid'
 
+export type Importer = 'sbt' | 'ramadbk'
+
 export interface TaxRequest {
+  importer: Importer
   unit_price: number
   inspection: number
   insurance_jpy: number
-  vehicle_m3: number
+  vehicle_m3?: number
   auction_fee: number
   fuel_type: FuelType
   engine_cc: number
@@ -56,6 +59,12 @@ export function estimateFob(unitPrice: number, inspection: number): number {
   const band = AGENT_FEE_BANDS.find(([below]) => unitPrice < below)
   const agentFee = band ? band[1] : unitPrice * 0.1
   return unitPrice + agentFee + inspection
+}
+
+// Mirrors ramadbk_agent_fee in app/tax.py: all-inclusive CIF
+export function estimateRamaDbkCif(unitPrice: number): number {
+  const fixed = unitPrice < 2_000_000 ? 240_000 : 280_000
+  return unitPrice + fixed + unitPrice * 0.07
 }
 
 // Mirrors roro_freight in app/tax.py: [max M3 inclusive, flat JPY]; above 16 M3 is USD 95 per M3
