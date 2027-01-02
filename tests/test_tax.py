@@ -125,7 +125,7 @@ def test_endpoint_requires_usd_rate_above_16_m3():
 def test_premium_warranty_deducted_from_cif():
     base = calculate_tax(**{**WAGON_R, "fuel_type": FuelType.petrol})
     r = calculate_tax(**{**WAGON_R, "fuel_type": FuelType.petrol,
-                         "premium_warranty_jpy": 130_000})
+                         "premium_warranty_jpy": 130_000, "warranty_handling_pct": 10})
     assert r.fob_jpy == base.fob_jpy
     assert r.insurance_jpy == base.insurance_jpy  # still on the full FOB
     assert r.cif_jpy == 1_624_068.53  # 1,754,068.53 - 130,000
@@ -186,9 +186,9 @@ def test_tax_base_equals_cif_when_fob_above_web_value_after_deduction():
     assert r.tax_base_jpy == r.cif_jpy
 
 
-def test_warranty_handling_rate_defaults_to_10_and_can_be_changed():
+def test_warranty_handling_rate_defaults_to_0_and_can_be_changed():
     args = {**WAGON_R, "fuel_type": FuelType.petrol, "premium_warranty_jpy": 130_000}
-    assert calculate_tax(**args).warranty_handling_fee == 27_318.20  # 10% of 273,182
+    assert calculate_tax(**args).warranty_handling_fee == 0
     r = calculate_tax(**args, warranty_handling_pct=5)
     assert r.warranty_handling_pct == 5
     assert r.warranty_handling_fee == 13_659.10

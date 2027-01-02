@@ -79,7 +79,7 @@ DEFAULT_JDM_FEE = 200_000  # LKR; can be overridden per calculation
 
 # Premium warranty is deducted from the CIF (not taxed), paid separately,
 # plus a handling fee
-DEFAULT_WARRANTY_HANDLING_PCT = 10.0  # can be overridden per calculation
+DEFAULT_WARRANTY_HANDLING_PCT = 0.0  # can be overridden per calculation
 
 
 def web_value_after_deduction(web_value_jpy: float) -> float:

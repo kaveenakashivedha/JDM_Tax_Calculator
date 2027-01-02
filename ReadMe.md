@@ -93,7 +93,7 @@ Adjusted web value = web value ÷ 1.10 × 0.85. It only applies when `web_value_
 
 **Premium warranty**
 
-Deducted from the CIF (not taxed) and paid separately, plus a handling fee (`warranty_handling_pct`, default 10%). Total cost includes both the warranty and its handling fee.
+Deducted from the CIF (not taxed) and paid separately, plus a handling fee (`warranty_handling_pct`, default 0%). Total cost includes both the warranty and its handling fee.
 
 ## Tests
 

@@ -62,7 +62,7 @@ export default function App() {
   const [warrantyOn, setWarrantyOn] = useState(false)
   const moreRef = useRef<HTMLDetailsElement>(null)
   const [warranty, setWarranty] = useState('')
-  const [handlingPct, setHandlingPct] = useState('10')
+  const [handlingPct, setHandlingPct] = useState('0')
   const [warrantyEdited, setWarrantyEdited] = useState(false)
   const [result, setResult] = useState<TaxResponse | null>(null)
   const [submitted, setSubmitted] = useState<FormState | null>(null)
@@ -584,11 +584,11 @@ function Results({
             ['VAT · 18%', lkr(r.vat)],
             ['Vehicle entitlement levy (VEL)', lkr(r.vel)],
             ['Luxury tax', lkr(r.luxury_tax)],
-          ]} total={['Total tax', lkr(r.total_tax)]}
+          ]} highlight total={['Total tax', lkr(r.total_tax)]}
             note={`Based on the tax base of ${lkr(r.tax_base_lkr)}. VAT and SSCL base (tax base × 110% + CID + XID): ${lkr(r.vat_base)}`} />
 
           <Table title="Fees" rows={Object.entries(r.fees).map(([k, v]) => [FEE_LABELS[k] ?? k, lkr(v)])}
-            total={['Total fees', lkr(r.total_fees)]} />
+            highlight total={['Total fees', lkr(r.total_fees)]} />
 
           {r.premium_warranty_jpy > 0 && (
             <Table title="Premium warranty · deducted from CIF, not taxed" rows={[
@@ -597,7 +597,7 @@ function Results({
               ...(r.warranty_handling_fee > 0
                 ? [[`Handling fee · ${r.warranty_handling_pct}%`, lkr(r.warranty_handling_fee)] as [string, string]]
                 : []),
-            ]} total={['Total warranty', lkr(r.premium_warranty_lkr + r.warranty_handling_fee)]} />
+            ]} highlight total={['Total warranty', lkr(r.premium_warranty_lkr + r.warranty_handling_fee)]} />
           )}
         </div>
       )}
@@ -610,11 +610,13 @@ function Table({
   rows,
   total,
   note,
+  highlight = false,
 }: {
   title: string
   rows: [string, string][]
   total: [string, string]
   note?: string
+  highlight?: boolean
 }) {
   return (
     <table className="breakdown">
@@ -626,7 +628,7 @@ function Table({
             <td className="num">{value}</td>
           </tr>
         ))}
-        <tr className="subtotal">
+        <tr className={highlight ? 'subtotal highlight' : 'subtotal'}>
           <th scope="row">{total[0]}</th>
           <td className="num">{total[1]}</td>
         </tr>

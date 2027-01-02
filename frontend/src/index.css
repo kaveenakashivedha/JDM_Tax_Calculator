@@ -513,6 +513,10 @@ button { font: inherit; cursor: pointer; }
 .breakdown td { padding-left: 12px; }
 .subtotal th, .subtotal td { font-weight: 600; border-bottom: 0; }
 .breakdown tfoot td { color: var(--muted); font-size: 0.8125rem; border: 0; padding: 0; }
+.breakdown .highlight th, .breakdown .highlight td { background: var(--ring); padding: 10px 14px; font-weight: 700; }
+.breakdown .highlight th { border-radius: 10px 0 0 10px; }
+.breakdown .highlight td { border-radius: 0 10px 10px 0; color: var(--accent); font-size: 0.95rem; }
+.breakdown tbody:has(.highlight) + tfoot td { padding-top: 6px; }
 
 .footnote {
   margin-top: 24px;
