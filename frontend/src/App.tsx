@@ -1,13 +1,22 @@
 import { useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import { flushSync } from 'react-dom'
-import { calculateTax, estimateFob, webValueAfterDeduction, type FuelType, type TaxResponse } from './api'
+import {
+  calculateTax, estimateFob, estimateRamaDbkCif, webValueAfterDeduction,
+  type FuelType, type Importer, type TaxResponse,
+} from './api'
 import { VEHICLES, VEHICLE_GROUPS, vehicleM3, type VehiclePreset } from './vehicles'
 import logo from './assets/jdm-logo.jpg'
 import Estimate, { newEstimateNumber, type EstimateDetails } from './Estimate'
 
 const RORO_FLAT_RATE_MAX_M3 = 16
 
+const IMPORTERS: { id: Importer; name: string }[] = [
+  { id: 'sbt', name: 'SBT' },
+  { id: 'ramadbk', name: 'RamaDBK' },
+]
+
 interface FormState {
+  importer: Importer
   unit_price: string
   auction_fee: string
   inspection: string
@@ -21,6 +30,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
+  importer: 'sbt',
   unit_price: '',
   auction_fee: '',
   inspection: '30000',
@@ -52,7 +62,7 @@ export default function App() {
   const [warrantyOn, setWarrantyOn] = useState(false)
   const moreRef = useRef<HTMLDetailsElement>(null)
   const [warranty, setWarranty] = useState('')
-  const [handlingPct, setHandlingPct] = useState('10')
+  const [handlingPct, setHandlingPct] = useState('0')
   const [warrantyEdited, setWarrantyEdited] = useState(false)
   const [result, setResult] = useState<TaxResponse | null>(null)
   const [submitted, setSubmitted] = useState<FormState | null>(null)
@@ -63,14 +73,19 @@ export default function App() {
   const [estimate, setEstimate] = useState<EstimateDetails | null>(null)
   const printDialog = useRef<HTMLDialogElement>(null)
 
-  const needsUsdRate = Number(form.vehicle_m3) > RORO_FLAT_RATE_MAX_M3
+  // RamaDBK quotes one all-inclusive CIF, so the shipping inputs don't apply
+  const isRamaDbk = form.importer === 'ramadbk'
+  const needsUsdRate = !isRamaDbk && Number(form.vehicle_m3) > RORO_FLAT_RATE_MAX_M3
   const vehicle = VEHICLES.find((v) => v.id === vehicleId)
 
-  // Suggested warranty: max(0, FOB − web value × 100/110 × 85/100)
+  // Suggested warranty: max(0, FOB − web value × 100/110 × 85/100).
+  // RamaDBK has no separate FOB, so its CIF is used instead.
   const warrantyCalc =
     vehicle?.web_value_jpy !== undefined && form.unit_price
       ? (() => {
-          const fob = estimateFob(Number(form.unit_price), Number(form.inspection || 0)) + Number(form.auction_fee || 0)
+          const fob = isRamaDbk
+            ? estimateRamaDbkCif(Number(form.unit_price))
+            : estimateFob(Number(form.unit_price), Number(form.inspection || 0)) + Number(form.auction_fee || 0)
           const webAfter = webValueAfterDeduction(vehicle.web_value_jpy)
           const fobLessWeb = Math.max(0, fob - webAfter)
           const total = Math.round(fobLessWeb)
@@ -138,11 +153,12 @@ export default function App() {
     setError(null)
     try {
       const res = await calculateTax({
+        importer: form.importer,
         unit_price: Number(form.unit_price),
         auction_fee: Number(form.auction_fee || 0),
         inspection: Number(form.inspection || 0),
         insurance_jpy: Number(form.insurance || 0),
-        vehicle_m3: Number(form.vehicle_m3),
+        ...(!isRamaDbk && { vehicle_m3: Number(form.vehicle_m3) }),
         fuel_type: form.fuel_type,
         engine_cc: Number(form.engine_cc),
         jpy_rate: Number(form.jpy_rate),
@@ -186,6 +202,19 @@ export default function App() {
           </div>
 
           <fieldset>
+            <legend>Importer</legend>
+            <div className="radios">
+              {IMPORTERS.map((i) => (
+                <label key={i.id}>
+                  <input type="radio" name="importer" value={i.id} checked={form.importer === i.id}
+                    onChange={() => setForm({ ...form, importer: i.id })} />
+                  {i.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
             <legend>Vehicle & purchase</legend>
             <Field label="Model" hint="Fills fuel type, cc and size">
               <select value={vehicleId} onChange={(e) => selectVehicle(e.target.value)}>
@@ -203,18 +232,22 @@ export default function App() {
               <NumberInput required value={form.unit_price}
                 onChange={set('unit_price')} placeholder="1,450,000" />
             </Field>
-            <Field label="Auction fee" hint="Optional">
-              <NumberInput value={form.auction_fee}
-                onChange={set('auction_fee')} placeholder="0" />
-            </Field>
-            <Field label="Inspection">
-              <NumberInput required value={form.inspection}
-                onChange={set('inspection')} placeholder="30,000" />
-            </Field>
-            <Field label="Insurance" hint="0 = calculated automatically">
-              <NumberInput value={form.insurance}
-                onChange={set('insurance')} placeholder="0" />
-            </Field>
+            {!isRamaDbk && (
+              <>
+              <Field label="Auction fee" hint="Optional">
+                <NumberInput value={form.auction_fee}
+                  onChange={set('auction_fee')} placeholder="0" />
+              </Field>
+              <Field label="Inspection">
+                <NumberInput required value={form.inspection}
+                  onChange={set('inspection')} placeholder="30,000" />
+              </Field>
+              <Field label="Insurance" hint="0 = calculated automatically">
+                <NumberInput value={form.insurance}
+                  onChange={set('insurance')} placeholder="0" />
+              </Field>
+              </>
+            )}
             <Field label="LKR per 1 JPY">
               <NumberInput required value={form.jpy_rate}
                 onChange={set('jpy_rate')} placeholder="2.1014" />
@@ -246,18 +279,19 @@ export default function App() {
                   placeholder="130,000" />
               </Field>
             )}
-            {warrantyOn && warrantyCalc && (
+            {/* RamaDBK: show what can be used as warranty even before it is switched on */}
+            {warrantyCalc && (warrantyOn || (isRamaDbk && warrantyCalc.total > 0)) && (
               <div className="calc" aria-label="Suggested warranty calculation">
                 <div className="calc-head">
                   <span>Suggested warranty</span>
-                  {warrantyEdited && (
+                  {warrantyOn && warrantyEdited && (
                     <button type="button" className="link" onClick={() => setWarrantyEdited(false)}>
                       Use this amount
                     </button>
                   )}
                 </div>
                 <dl>
-                  <div><dt>FOB</dt><dd>{jpy(warrantyCalc.fob)}</dd></div>
+                  <div><dt>{isRamaDbk ? 'CIF' : 'FOB'}</dt><dd>{jpy(warrantyCalc.fob)}</dd></div>
                   <div><dt>Less web value after deduction</dt><dd>−{jpy(warrantyCalc.webAfter)}</dd></div>
                   <div className="calc-sub">
                     <dt>
@@ -292,10 +326,12 @@ export default function App() {
                 <NumberInput integer required value={form.engine_cc}
                   onChange={setSpec('engine_cc')} placeholder="658" />
               </Field>
-              <Field label="Size (M3)" hint="Length × width × height in metres">
-                <NumberInput required value={form.vehicle_m3}
-                  onChange={setSpec('vehicle_m3')} placeholder="8.22" />
-              </Field>
+              {!isRamaDbk && (
+                <Field label="Size (M3)" hint="Length × width × height in metres">
+                  <NumberInput required value={form.vehicle_m3}
+                    onChange={setSpec('vehicle_m3')} placeholder="8.22" />
+                </Field>
+              )}
             </fieldset>
 
             <fieldset>
@@ -428,6 +464,7 @@ function Results({
   onToggle: () => void
   onPrint: () => void
 }) {
+  const isRamaDbk = f.importer === 'ramadbk'
   const otherFees = r.total_fees - (r.fees.jdm ?? 0)
   const summary = [
     { label: 'Vehicle (CIF)', value: r.cif_lkr, tone: 'vehicle' },
@@ -490,47 +527,68 @@ function Results({
 
       {showDetails && (
         <div className="details">
-          <Table title="Cost in Japan" rows={[
-            ['Unit price', jpy(Number(f.unit_price))],
-            ['Agent fee', jpy(r.agent_fee_jpy)],
-            ['Inspection', jpy(Number(f.inspection || 0))],
-            ['Auction fee', jpy(Number(f.auction_fee || 0))],
-          ]} total={['FOB', jpy(r.fob_jpy)]} />
+          {isRamaDbk ? (
+            <>
+              <Table title="Cost in Japan · RamaDBK" rows={[
+                ['Unit price', jpy(Number(f.unit_price))],
+                ['Agent price (fixed + 7%)', jpy(r.agent_fee_jpy)],
+                ...(r.premium_warranty_jpy > 0
+                  ? [['Premium warranty', '−' + jpy(r.premium_warranty_jpy)] as [string, string]]
+                  : []),
+              ]} total={['CIF (without considering web value)', jpy(r.cif_jpy)]}
+                note="Includes inspection, freight and insurance." />
 
-          <Table title="Shipping" rows={[
-            ['FOB', jpy(r.fob_jpy)],
-            [Number(f.insurance || 0) > 0
-              ? 'Insurance · entered manually'
-              : `Insurance · FOB × ${f.vehicle_m3} M3 × 0.001 × 1.05`, jpy(r.insurance_jpy)],
-            [`RoRo freight (${f.vehicle_m3} M3)`, jpy(r.freight_jpy)],
-            ...(r.premium_warranty_jpy > 0
-              ? [['Premium warranty', '−' + jpy(r.premium_warranty_jpy)] as [string, string]]
-              : []),
-          ]} total={['CIF (without considering web value)', jpy(r.cif_jpy)]} />
+              <Table title="Tax base" rows={[
+                ['Max (Web value, CIF)', jpy(r.fob_jpy + r.web_value_adjustment_jpy)],
+                ['Premium warranty', (r.premium_warranty_jpy > 0 ? '−' : '') + jpy(r.premium_warranty_jpy)],
+              ]} total={['Proforma Invoice CIF (Tax Base)', jpy(r.tax_base_jpy)]} />
+            </>
+          ) : (
+            <>
+              <Table title="Cost in Japan" rows={[
+                ['Unit price', jpy(Number(f.unit_price))],
+                ['Agent fee', jpy(r.agent_fee_jpy)],
+                ['Inspection', jpy(Number(f.inspection || 0))],
+                ['Auction fee', jpy(Number(f.auction_fee || 0))],
+              ]} total={['FOB', jpy(r.fob_jpy)]} />
 
-          <Table title="Tax base" rows={[
-            ['Max (Web value, FOB)', jpy(r.fob_jpy + Math.max(0, r.web_value_adjustment_jpy))],
-            ['Insurance', jpy(r.insurance_jpy)],
-            ['Freight', jpy(r.freight_jpy)],
-            ['Premium warranty', (r.premium_warranty_jpy > 0 ? '−' : '') + jpy(r.premium_warranty_jpy)],
-          ]} total={['Proforma Invoice CIF (Tax Base)', jpy(r.tax_base_jpy)]} />
+              <Table title="Shipping" rows={[
+                ['FOB', jpy(r.fob_jpy)],
+                [Number(f.insurance || 0) > 0
+                  ? 'Insurance · entered manually'
+                  : `Insurance · FOB × ${f.vehicle_m3} M3 × 0.001 × 1.05`, jpy(r.insurance_jpy)],
+                [`RoRo freight (${f.vehicle_m3} M3)`, jpy(r.freight_jpy)],
+                ...(r.premium_warranty_jpy > 0
+                  ? [['Premium warranty', '−' + jpy(r.premium_warranty_jpy)] as [string, string]]
+                  : []),
+              ]} total={['CIF (without considering web value)', jpy(r.cif_jpy)]} />
+
+              <Table title="Tax base" rows={[
+                ['Max (Web value, FOB)', jpy(r.fob_jpy + Math.max(0, r.web_value_adjustment_jpy))],
+                ['Insurance', jpy(r.insurance_jpy)],
+                ['Freight', jpy(r.freight_jpy)],
+                ['Premium warranty', (r.premium_warranty_jpy > 0 ? '−' : '') + jpy(r.premium_warranty_jpy)],
+              ]} total={['Proforma Invoice CIF (Tax Base)', jpy(r.tax_base_jpy)]} />
+            </>
+          )}
 
           <Table title={`Converted at ${f.jpy_rate} LKR/JPY`} rows={[
             ['CIF', lkr(r.cif_lkr)],
           ]} total={['Tax base', lkr(r.tax_base_lkr)]} />
 
           <Table title="Government taxes" rows={[
-            ['Customs import duty (CID) · 45%', lkr(r.cid)],
-            [`Excise duty (XID) · ${f.engine_cc}cc`, lkr(r.xid)],
+            ['Customs import duty (CID) · 30%', lkr(r.cid)],
+            [`Excise duty (XID) · ${f.engine_cc}cc`, lkr(r.xid - r.xid_addition)],
+            ['XID addition · 10% of (tax base + CID + 15% of tax base)', lkr(r.xid_addition)],
             ['SSCL · 2.5%', lkr(r.sscl)],
             ['VAT · 18%', lkr(r.vat)],
             ['Vehicle entitlement levy (VEL)', lkr(r.vel)],
             ['Luxury tax', lkr(r.luxury_tax)],
-          ]} total={['Total tax', lkr(r.total_tax)]}
+          ]} highlight total={['Total tax', lkr(r.total_tax)]}
             note={`Based on the tax base of ${lkr(r.tax_base_lkr)}. VAT and SSCL base (tax base × 110% + CID + XID): ${lkr(r.vat_base)}`} />
 
           <Table title="Fees" rows={Object.entries(r.fees).map(([k, v]) => [FEE_LABELS[k] ?? k, lkr(v)])}
-            total={['Total fees', lkr(r.total_fees)]} />
+            highlight total={['Total fees', lkr(r.total_fees)]} />
 
           {r.premium_warranty_jpy > 0 && (
             <Table title="Premium warranty · deducted from CIF, not taxed" rows={[
@@ -539,7 +597,7 @@ function Results({
               ...(r.warranty_handling_fee > 0
                 ? [[`Handling fee · ${r.warranty_handling_pct}%`, lkr(r.warranty_handling_fee)] as [string, string]]
                 : []),
-            ]} total={['Total warranty', lkr(r.premium_warranty_lkr + r.warranty_handling_fee)]} />
+            ]} highlight total={['Total warranty', lkr(r.premium_warranty_lkr + r.warranty_handling_fee)]} />
           )}
         </div>
       )}
@@ -552,11 +610,13 @@ function Table({
   rows,
   total,
   note,
+  highlight = false,
 }: {
   title: string
   rows: [string, string][]
   total: [string, string]
   note?: string
+  highlight?: boolean
 }) {
   return (
     <table className="breakdown">
@@ -568,7 +628,7 @@ function Table({
             <td className="num">{value}</td>
           </tr>
         ))}
-        <tr className="subtotal">
+        <tr className={highlight ? 'subtotal highlight' : 'subtotal'}>
           <th scope="row">{total[0]}</th>
           <td className="num">{total[1]}</td>
         </tr>

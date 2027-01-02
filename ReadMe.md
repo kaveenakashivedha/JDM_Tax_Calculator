@@ -30,6 +30,11 @@ uvicorn app.main:app --reload
 - Health check: http://127.0.0.1:8000/health
 - Interactive docs: http://127.0.0.1:8000/docs
 
+## Importers
+
+SBT (default) and RamaDBK price the vehicle differently; taxes are the same.
+See [docs/importers.md](docs/importers.md). The cost build-up below is SBT's.
+
 ## Tax calculation
 
 `POST /tax/calculate` — all amounts in JPY except `jpy_rate` (LKR per 1 JPY).
@@ -69,8 +74,8 @@ Adjusted web value = web value ÷ 1.10 × 0.85. It only applies when `web_value_
 
 | Tax | Rule |
 |---|---|
-| CID | 45% of tax base (includes the extra 15% from 16/5/2026) |
-| XID | Per-cc rate × engine cc, minimum Rs 1,992,000 |
+| CID | 30% of tax base (2027 rate) |
+| XID | Per-cc rate × engine cc (minimum Rs 1,992,000), plus from 2027: 10% × (tax base + CID + 15% of tax base), i.e. 14.5% of tax base |
 | SSCL | 2.5% of (tax base × 110% + CID + XID) |
 | VAT | 18% of (tax base × 110% + CID + XID) |
 | VEL | Rs 15,000 |
@@ -88,7 +93,7 @@ Adjusted web value = web value ÷ 1.10 × 0.85. It only applies when `web_value_
 
 **Premium warranty**
 
-Deducted from the CIF (not taxed) and paid separately, plus a handling fee (`warranty_handling_pct`, default 10%). Total cost includes both the warranty and its handling fee.
+Deducted from the CIF (not taxed) and paid separately, plus a handling fee (`warranty_handling_pct`, default 0%). Total cost includes both the warranty and its handling fee.
 
 ## Tests
 

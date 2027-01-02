@@ -4,8 +4,10 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.tax import (
     FuelType,
+    Importer,
     UnsupportedVehicleError,
     agent_fee_for,
+    ramadbk_agent_fee,
     roro_freight,
     calculate_tax,
     excise_duty,
@@ -34,13 +36,14 @@ def test_wagon_r_matches_sheet():
     assert r.freight_jpy == 110_000
     assert r.cif_jpy == 1_754_068.53
     assert r.cif_lkr == 3_685_999.61
-    assert r.cid == 1_658_699.82
-    assert r.xid == 1_992_000
-    assert r.vat_base == 7_705_299.39
-    assert r.sscl == 192_632.48
-    assert r.vat == 1_386_953.89
+    assert r.cid == 1_105_799.88
+    assert r.xid_addition == 534_469.94
+    assert r.xid == 2_526_469.94  # 1,992,000 + addition
+    assert r.vat_base == 7_686_869.40
+    assert r.sscl == 192_171.73
+    assert r.vat == 1_383_636.49
     assert r.luxury_tax == 0
-    assert r.total_tax == 5_245_286.20
+    assert r.total_tax == 5_223_078.05
 
 
 @pytest.mark.parametrize(
@@ -106,7 +109,7 @@ def test_endpoint():
     res = client.post("/tax/calculate", json=WAGON_R)
     assert res.status_code == 200
     assert res.json()["agent_fee_jpy"] == 150_000
-    assert res.json()["total_tax"] == 5_245_286.20
+    assert res.json()["total_tax"] == 5_223_078.05
 
 
 def test_endpoint_rejects_unsupported_cc():
@@ -122,7 +125,7 @@ def test_endpoint_requires_usd_rate_above_16_m3():
 def test_premium_warranty_deducted_from_cif():
     base = calculate_tax(**{**WAGON_R, "fuel_type": FuelType.petrol})
     r = calculate_tax(**{**WAGON_R, "fuel_type": FuelType.petrol,
-                         "premium_warranty_jpy": 130_000})
+                         "premium_warranty_jpy": 130_000, "warranty_handling_pct": 10})
     assert r.fob_jpy == base.fob_jpy
     assert r.insurance_jpy == base.insurance_jpy  # still on the full FOB
     assert r.cif_jpy == 1_624_068.53  # 1,754,068.53 - 130,000
@@ -170,7 +173,8 @@ def test_tax_base_adds_web_value_shortfall_to_cif():
     assert r.tax_base_jpy == 1_978_613.98
     assert r.tax_base_lkr == pytest.approx(1_978_613.98 * 2.1014, abs=0.05)
     # Taxes follow the tax base; the landed cost only adds the extra tax
-    assert r.cid == pytest.approx(r.tax_base_lkr * 0.45, abs=0.01)
+    assert r.cid == pytest.approx(r.tax_base_lkr * 0.30, abs=0.01)
+    assert r.xid_addition == pytest.approx(r.tax_base_lkr * 0.145, abs=0.01)
     assert r.total_vehicle_cost == pytest.approx(
         base.total_vehicle_cost + r.total_tax - base.total_tax, abs=0.02)
 
@@ -182,9 +186,9 @@ def test_tax_base_equals_cif_when_fob_above_web_value_after_deduction():
     assert r.tax_base_jpy == r.cif_jpy
 
 
-def test_warranty_handling_rate_defaults_to_10_and_can_be_changed():
+def test_warranty_handling_rate_defaults_to_0_and_can_be_changed():
     args = {**WAGON_R, "fuel_type": FuelType.petrol, "premium_warranty_jpy": 130_000}
-    assert calculate_tax(**args).warranty_handling_fee == 27_318.20  # 10% of 273,182
+    assert calculate_tax(**args).warranty_handling_fee == 0
     r = calculate_tax(**args, warranty_handling_pct=5)
     assert r.warranty_handling_pct == 5
     assert r.warranty_handling_fee == 13_659.10
@@ -201,3 +205,59 @@ def test_banking_fee_has_55000_minimum():
     # 1,450,000 x 2.1014 x 1.5% = 45,705.45, below the minimum
     assert r.fees["banking"] == 55_000
     assert r.total_fees == 55_000 + 45_000 + 35_000 + 1_750 + 200_000
+
+
+DBK = {
+    "importer": Importer.ramadbk,
+    "unit_price": 1_500_000,
+    "fuel_type": FuelType.petrol,
+    "engine_cc": 658,
+    "jpy_rate": 2.1014,
+}
+
+
+@pytest.mark.parametrize(
+    "unit_price, cif",
+    [
+        (1_500_000, 1_845_000),
+        (1_999_999, 2_379_998.93),
+        (2_000_000, 2_420_000),
+        (3_000_000, 3_490_000),
+    ],
+)
+def test_ramadbk_cif(unit_price, cif):
+    assert round(unit_price + ramadbk_agent_fee(unit_price), 2) == cif
+
+
+def test_ramadbk_ignores_shipping_inputs():
+    r = calculate_tax(**DBK, inspection=30_000, auction_fee=20_000,
+                      insurance_jpy=15_000, vehicle_m3=20)
+    assert r.cif_jpy == r.tax_base_jpy == 1_845_000
+    assert r.insurance_jpy == r.freight_jpy == 0
+    assert r.cid == round(1_845_000 * 2.1014 * 0.30, 2)
+
+
+def test_ramadbk_web_value_is_compared_with_cif():
+    # 2,600,000 -> 2,009,090.91 after deduction, above the 1,845,000 CIF
+    r = calculate_tax(**DBK, web_value_jpy=2_600_000)
+    assert r.cif_jpy == 1_845_000
+    assert r.web_value_adjustment_jpy == 164_090.91
+    assert r.tax_base_jpy == 2_009_090.91
+
+
+def test_ramadbk_premium_warranty_deducted_from_cif():
+    r = calculate_tax(**DBK, premium_warranty_jpy=200_000, web_value_jpy=1_900_000)
+    assert r.cif_jpy == r.tax_base_jpy == 1_645_000
+
+
+def test_endpoint_importer():
+    res = client.post("/tax/calculate", json={
+        "importer": "ramadbk", "unit_price": 1_500_000, "fuel_type": "petrol",
+        "engine_cc": 658, "jpy_rate": 2.1014})
+    assert res.status_code == 200
+    assert res.json()["cif_jpy"] == 1_845_000
+
+
+def test_endpoint_sbt_requires_m3():
+    body = {k: v for k, v in WAGON_R.items() if k != "vehicle_m3"}
+    assert client.post("/tax/calculate", json=body).status_code == 422
