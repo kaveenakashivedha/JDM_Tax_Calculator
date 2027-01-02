@@ -577,8 +577,9 @@ function Results({
           ]} total={['Tax base', lkr(r.tax_base_lkr)]} />
 
           <Table title="Government taxes" rows={[
-            ['Customs import duty (CID) · 45%', lkr(r.cid)],
-            [`Excise duty (XID) · ${f.engine_cc}cc`, lkr(r.xid)],
+            ['Customs import duty (CID) · 30%', lkr(r.cid)],
+            [`Excise duty (XID) · ${f.engine_cc}cc`, lkr(r.xid - r.xid_addition)],
+            ['XID addition · 10% of (tax base + CID + 15% of tax base)', lkr(r.xid_addition)],
             ['SSCL · 2.5%', lkr(r.sscl)],
             ['VAT · 18%', lkr(r.vat)],
             ['Vehicle entitlement levy (VEL)', lkr(r.vel)],

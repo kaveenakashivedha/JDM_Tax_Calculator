@@ -36,13 +36,14 @@ def test_wagon_r_matches_sheet():
     assert r.freight_jpy == 110_000
     assert r.cif_jpy == 1_754_068.53
     assert r.cif_lkr == 3_685_999.61
-    assert r.cid == 1_658_699.82
-    assert r.xid == 1_992_000
-    assert r.vat_base == 7_705_299.39
-    assert r.sscl == 192_632.48
-    assert r.vat == 1_386_953.89
+    assert r.cid == 1_105_799.88
+    assert r.xid_addition == 534_469.94
+    assert r.xid == 2_526_469.94  # 1,992,000 + addition
+    assert r.vat_base == 7_686_869.40
+    assert r.sscl == 192_171.73
+    assert r.vat == 1_383_636.49
     assert r.luxury_tax == 0
-    assert r.total_tax == 5_245_286.20
+    assert r.total_tax == 5_223_078.05
 
 
 @pytest.mark.parametrize(
@@ -108,7 +109,7 @@ def test_endpoint():
     res = client.post("/tax/calculate", json=WAGON_R)
     assert res.status_code == 200
     assert res.json()["agent_fee_jpy"] == 150_000
-    assert res.json()["total_tax"] == 5_245_286.20
+    assert res.json()["total_tax"] == 5_223_078.05
 
 
 def test_endpoint_rejects_unsupported_cc():
@@ -172,7 +173,8 @@ def test_tax_base_adds_web_value_shortfall_to_cif():
     assert r.tax_base_jpy == 1_978_613.98
     assert r.tax_base_lkr == pytest.approx(1_978_613.98 * 2.1014, abs=0.05)
     # Taxes follow the tax base; the landed cost only adds the extra tax
-    assert r.cid == pytest.approx(r.tax_base_lkr * 0.45, abs=0.01)
+    assert r.cid == pytest.approx(r.tax_base_lkr * 0.30, abs=0.01)
+    assert r.xid_addition == pytest.approx(r.tax_base_lkr * 0.145, abs=0.01)
     assert r.total_vehicle_cost == pytest.approx(
         base.total_vehicle_cost + r.total_tax - base.total_tax, abs=0.02)
 
@@ -232,7 +234,7 @@ def test_ramadbk_ignores_shipping_inputs():
                       insurance_jpy=15_000, vehicle_m3=20)
     assert r.cif_jpy == r.tax_base_jpy == 1_845_000
     assert r.insurance_jpy == r.freight_jpy == 0
-    assert r.cid == round(1_845_000 * 2.1014 * 0.45, 2)
+    assert r.cid == round(1_845_000 * 2.1014 * 0.30, 2)
 
 
 def test_ramadbk_web_value_is_compared_with_cif():

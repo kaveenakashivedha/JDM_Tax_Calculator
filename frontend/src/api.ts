@@ -31,6 +31,7 @@ export interface TaxResponse {
   tax_base_lkr: number
   cid: number
   xid: number
+  xid_addition: number
   vat_base: number
   sscl: number
   vat: number

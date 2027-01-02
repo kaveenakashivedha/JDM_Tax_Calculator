@@ -74,8 +74,8 @@ Adjusted web value = web value ÷ 1.10 × 0.85. It only applies when `web_value_
 
 | Tax | Rule |
 |---|---|
-| CID | 45% of tax base (includes the extra 15% from 16/5/2026) |
-| XID | Per-cc rate × engine cc, minimum Rs 1,992,000 |
+| CID | 30% of tax base (2027 rate) |
+| XID | Per-cc rate × engine cc (minimum Rs 1,992,000), plus from 2027: 10% × (tax base + CID + 15% of tax base), i.e. 14.5% of tax base |
 | SSCL | 2.5% of (tax base × 110% + CID + XID) |
 | VAT | 18% of (tax base × 110% + CID + XID) |
 | VEL | Rs 15,000 |

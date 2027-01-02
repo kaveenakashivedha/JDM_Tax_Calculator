@@ -70,6 +70,7 @@ class TaxResponse(BaseModel):
     tax_base_lkr: float
     cid: float
     xid: float
+    xid_addition: float
     vat_base: float
     sscl: float
     vat: float

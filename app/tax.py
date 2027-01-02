@@ -16,7 +16,10 @@ class Importer(str, Enum):
 # FOB = unit price + agent fee + inspection + auction fee
 INSURANCE_RATE_PER_M3 = 0.001
 INSURANCE_LOADING = 1.05
-CID_RATE = 0.45  # includes the extra 15% from 16/5/2026
+CID_RATE = 0.30  # 2027 rate
+# 2027 addition to XID: (tax base + CID + 15% of tax base) × 10%
+XID_ADDITION_CIF_UPLIFT = 0.15
+XID_ADDITION_RATE = 0.10
 CIF_UPLIFT = 1.10
 SSCL_RATE = 0.025
 VAT_RATE = 0.18
@@ -100,7 +103,8 @@ class TaxBreakdown:
     tax_base_jpy: float
     tax_base_lkr: float
     cid: float
-    xid: float
+    xid: float  # per-cc excise plus xid_addition
+    xid_addition: float
     vat_base: float
     sscl: float
     vat: float
@@ -215,7 +219,10 @@ def calculate_tax(
     tax_base_lkr = tax_base_jpy * jpy_rate
 
     cid = tax_base_lkr * CID_RATE
-    xid = excise_duty(fuel_type, engine_cc)
+    xid_addition = (
+        tax_base_lkr + cid + tax_base_lkr * XID_ADDITION_CIF_UPLIFT
+    ) * XID_ADDITION_RATE
+    xid = excise_duty(fuel_type, engine_cc) + xid_addition
     vat_base = tax_base_lkr * CIF_UPLIFT + cid + xid
     sscl = vat_base * SSCL_RATE
     vat = vat_base * VAT_RATE
@@ -244,6 +251,7 @@ def calculate_tax(
         tax_base_lkr=round(tax_base_lkr, 2),
         cid=round(cid, 2),
         xid=round(xid, 2),
+        xid_addition=round(xid_addition, 2),
         vat_base=round(vat_base, 2),
         sscl=round(sscl, 2),
         vat=round(vat, 2),
